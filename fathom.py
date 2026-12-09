@@ -23,6 +23,9 @@ Security Notes:
     payloads and filenames are encrypted inside AES-256-GCM frames.
   - Ephemeral state: Nothing is written to disk except explicitly received files
     saved under ./received/. Key buffers are best-effort zeroed on exit.
+
+    Credits : M4N715 | SOUBHI-MARWANE
+    X.com : @m4n715X
 """
 
 from __future__ import annotations
