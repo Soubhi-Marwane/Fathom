@@ -1,6 +1,6 @@
 <div align="center">
 
-# fathom
+# Fathom
 
 **A lightweight, two-party encrypted chat and file transfer tool over raw TCP.**
 
@@ -23,21 +23,21 @@ history is left behind on disk.
 
 ## ✦ Features
 
-| Feature | What it does |
-| :--- | :--- |
+| Feature                                    | What it does                                                                                                                                                                                             |
+| :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 🔐 **End-to-end authenticated encryption** | Every frame is encrypted with AES-256-GCM using a fresh 12-byte random nonce and a 256-bit key derived via PBKDF2-HMAC-SHA256 (`200,000` iterations) from a shared session password and exchanged salts. |
-| 🤝 **Mutual password verification** | Both peers verify the shared secret immediately after the handshake using encrypted verification tokens checked in constant time (`hmac.compare_digest`). |
-| 📦 **Framing & file transfer** | 4-byte big-endian length-prefixed frames (`1 MiB` max) carrying chat messages (`C`), file headers and `64 KiB` file chunks (`F`), EOF markers (`E`), and clean session termination (`Q`). |
-| 🛡️ **Safe file reception** | Incoming files are sanitized to basenames, saved under `./received/`, automatically renamed (`_1`, `_2`, ...) on filename collisions, and cleaned up automatically if a transfer is interrupted. |
-| 🧹 **Zero disk footprint for chat** | Nothing is written to disk except explicitly received files. Key material is best-effort zeroed in memory when the session ends. |
+| 🤝 **Mutual password verification**        | Both peers verify the shared secret immediately after the handshake using encrypted verification tokens checked in constant time (`hmac.compare_digest`).                                                |
+| 📦 **Framing & file transfer**             | 4-byte big-endian length-prefixed frames (`1 MiB` max) carrying chat messages (`C`), file headers and `64 KiB` file chunks (`F`), EOF markers (`E`), and clean session termination (`Q`).                |
+| 🛡️ **Safe file reception**                 | Incoming files are sanitized to basenames, saved under `./received/`, automatically renamed (`_1`, `_2`, ...) on filename collisions, and cleaned up automatically if a transfer is interrupted.         |
+| 🧹 **Zero disk footprint for chat**        | Nothing is written to disk except explicitly received files. Key material is best-effort zeroed in memory when the session ends.                                                                         |
 
 ---
 
 ## ✦ Requirements & Installation
 
-| Requirement | Detail |
-| :--- | :--- |
-| **Python** | 3.9+ |
+| Requirement    | Detail         |
+| :------------- | :------------- |
+| **Python**     | 3.9+           |
 | **Dependency** | `cryptography` |
 
 Install the single dependency:
@@ -86,11 +86,11 @@ Once connected:
 
 Type any message and press **Enter** to send it, or use one of the built-in commands:
 
-| Command | Description |
-| :--- | :--- |
+| Command        | Description                                                                                            |
+| :------------- | :----------------------------------------------------------------------------------------------------- |
 | `/send <path>` | Encrypt and stream a file in `64 KiB` chunks with live percentage and throughput (`KiB/s` or `MiB/s`). |
-| `/recv` | Display the `./received/` folder path, active transfer status, and files received during the session. |
-| `/quit` | Send an encrypted quit frame (`Q`), close the socket, and wipe key buffers. |
+| `/recv`        | Display the `./received/` folder path, active transfer status, and files received during the session.  |
+| `/quit`        | Send an encrypted quit frame (`Q`), close the socket, and wipe key buffers.                            |
 
 ---
 
@@ -98,10 +98,10 @@ Type any message and press **Enter** to send it, or use one of the built-in comm
 
 Pick the scenario that matches where you and your peer are.
 
-| Scenario | Use it when | Address to join |
-| :--- | :--- | :--- |
-| **1 · Same device** | Both windows run on one computer | `127.0.0.1` or `localhost` |
-| **2 · Same local network** | Both computers share one router or hotspot | `192.168.x.x` / `10.x.x.x` |
+| Scenario                   | Use it when                                              | Address to join                                |
+| :------------------------- | :------------------------------------------------------- | :--------------------------------------------- |
+| **1 · Same device**        | Both windows run on one computer                         | `127.0.0.1` or `localhost`                     |
+| **2 · Same local network** | Both computers share one router or hotspot               | `192.168.x.x` / `10.x.x.x`                     |
 | **3 · Different networks** | Peers are in different cities or behind separate routers | ngrok, Tailscale, port forward, or a VPS relay |
 
 ### Scenario 1 · Same Device (Local Testing)
@@ -155,7 +155,7 @@ When two people are in different locations behind separate home/mobile routers, 
 <br />
 
 `ngrok tcp` creates a temporary public TCP endpoint that forwards traffic straight to the host's local port.
-*(Note: ngrok requires a free account, authtoken, and a payment card on file for ID verification before opening `tcp` endpoints.)*
+_(Note: ngrok requires a free account, authtoken, and a payment card on file for ID verification before opening `tcp` endpoints.)_
 
 **1.** On the host, install ngrok, add your authtoken (`ngrok config add-authtoken <TOKEN>`), and start `fathom.py` in Terminal 1:
 
@@ -258,12 +258,12 @@ python fathom.py join YOUR_VPS_IP 2007 sessionpass123
 
 ## ✦ Troubleshooting
 
-| Symptom | Cause and fix |
-| :--- | :--- |
+| Symptom                                                              | Cause and fix                                                                                                                                                                               |
+| :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `[WinError 10049] The requested address is not valid in its context` | You tried to `join 0.0.0.0`. `0.0.0.0` is only valid for binding/listening; use `127.0.0.1` for the same PC, `192.168.x.x` on the same Wi-Fi, or a public/tunnel address over the internet. |
-| **`Connection refused`** | Make sure the host started `fathom.py host <port> <password>` **before** the peer ran `join`, and verify both sides use the exact same port. |
-| **`Connection timed out`** | A firewall, router NAT, or CGNAT is blocking the port. Check Windows/OS firewall rules on the host or switch to **Tailscale** or **ngrok**. |
-| **`Authentication failed (wrong password)`** | Both peers must pass the exact same `<password>` string. Note that shells like bash/zsh may expand `$` characters unless wrapped in single quotes (`'marwane123$'`). |
+| **`Connection refused`**                                             | Make sure the host started `fathom.py host <port> <password>` **before** the peer ran `join`, and verify both sides use the exact same port.                                                |
+| **`Connection timed out`**                                           | A firewall, router NAT, or CGNAT is blocking the port. Check Windows/OS firewall rules on the host or switch to **Tailscale** or **ngrok**.                                                 |
+| **`Authentication failed (wrong password)`**                         | Both peers must pass the exact same `<password>` string. Note that shells like bash/zsh may expand `$` characters unless wrapped in single quotes (`'marwane123$'`).                        |
 
 ---
 
