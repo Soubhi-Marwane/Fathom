@@ -1,6 +1,6 @@
 <div align="center">
 
-# Fathom
+# -- Fathom --
 
 **A lightweight, two-party encrypted chat and file transfer tool over raw TCP.**
 
