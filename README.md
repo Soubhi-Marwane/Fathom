@@ -5,8 +5,9 @@
 **A lightweight, two-party encrypted chat and file transfer tool over raw TCP.**
 
 Every frame is sealed end-to-end with **AES-256-GCM** and **PBKDF2-HMAC-SHA256**.
-Messages stream, files move in clean chunks with live progress, and no session
-history is left behind on disk.
+Messages stream, files and folders move in clean chunks with accept/reject prompts
+and live progress, pipe mode streams without temp files, and `/wipe` clears session
+state on demand.
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Cipher](https://img.shields.io/badge/cipher-AES--256--GCM-0B7285?style=flat-square)](#-features)
@@ -15,7 +16,7 @@ history is left behind on disk.
 [![Footprint](https://img.shields.io/badge/chat%20on%20disk-none-2F9E44?style=flat-square)](#-features)
 [![Dependency](https://img.shields.io/badge/dependency-cryptography-6C757D?style=flat-square)](https://pypi.org/project/cryptography/)
 
-[**Features**](#-features) · [**Install**](#-requirements--installation) · [**Quick start**](#-quick-start) · [**Commands**](#-in-session-commands) · [**Connectivity**](#-how-to-connect-in-every-situation) · [**Troubleshooting**](#-troubleshooting) · [**Security**](#-security-notes)
+[**Features**](#-features) · [**Install**](#-requirements--installation) · [**Quick start**](#-quick-start) · [**Commands**](#-in-session-commands) · [**Pipe mode**](#-stdin--stdout-pipe-mode) · [**Connectivity**](#-how-to-connect-in-every-situation) · [**Troubleshooting**](#-troubleshooting) · [**Security**](#-security-notes)
 
 </div>
 
@@ -23,24 +24,38 @@ history is left behind on disk.
 
 ## ✦ Features
 
-| Feature                                    | What it does                                                                                                                                                                                             |
-| :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🔐 **End-to-end authenticated encryption** | Every frame is encrypted with AES-256-GCM using a fresh 12-byte random nonce and a 256-bit key derived via PBKDF2-HMAC-SHA256 (`200,000` iterations) from a shared session password and exchanged salts. |
-| 🤝 **Mutual password verification**        | Both peers verify the shared secret immediately after the handshake using encrypted verification tokens checked in constant time (`hmac.compare_digest`).                                                |
-| 📦 **Framing & file transfer**             | 4-byte big-endian length-prefixed frames (`1 MiB` max) carrying chat messages (`C`), file headers and `64 KiB` file chunks (`F`), EOF markers (`E`), and clean session termination (`Q`).                |
-| 🛡️ **Safe file reception**                 | Incoming files are sanitized to basenames, saved under `./received/`, automatically renamed (`_1`, `_2`, ...) on filename collisions, and cleaned up automatically if a transfer is interrupted.         |
-| 🧹 **Zero disk footprint for chat**        | Nothing is written to disk except explicitly received files. Key material is best-effort zeroed in memory when the session ends.                                                                         |
+| Feature                                    | What it does                                                                                                                                                                                                              |
+| :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 🔐 **End-to-end authenticated encryption** | Every frame is encrypted with AES-256-GCM using a fresh 12-byte random nonce and a 256-bit key derived via PBKDF2-HMAC-SHA256 (`200,000` iterations) from a shared session password and exchanged salts.                  |
+| 🤝 **Mutual password verification**        | Both peers verify the shared secret immediately after the handshake using encrypted verification tokens checked in constant time (`hmac.compare_digest`).                                                                 |
+| 📦 **Framing, files & folders**            | 4-byte big-endian length-prefixed frames (`1 MiB` max) carrying chat (`C`), transfer offers (`O`), accept/reject responses (`A`), file headers and `64 KiB` chunks (`F`), EOF (`E`), pipe streams (`P`), and quit (`Q`).  |
+| ✋ **Accept/reject & folder streaming**    | Sending a file or folder (`/send <path>`) offers it first so the receiver can reply `y` or `n`. Directories stream on the fly as `.tar.gz` archives without temp files, and completed transfers print a `SHA-256` digest. |
+| 🔀 **Zero-temp-file pipe mode**            | `--pipe` (or non-TTY `stdin`) streams `stdin` directly over `TAG_PIPE` and writes incoming pipe data straight to `stdout` while sending status/prompts/progress to `stderr`.                                              |
+| 🛡️ **Safe file reception**                 | Accepted files and archives are sanitized to basenames, saved under `./received/`, automatically renamed (`_1`, `_2`, ...) on collisions, and `.part` files are deleted if a transfer fails or is aborted.                |
+| 🧨 **Instant wipe & zero chat disk logs**  | `/wipe` aborts active transfers, removes partial files, zero-fills key/salt buffers, closes the socket, and exits immediately. Chat messages are never written to disk.                                                   |
 
 ---
 
 ## ✦ Requirements & Installation
 
-| Requirement    | Detail         |
-| :------------- | :------------- |
-| **Python**     | 3.9+           |
-| **Dependency** | `cryptography` |
+| Requirement    | Detail                           |
+| :------------- | :------------------------------- |
+| **Python**     | 3.9+                             |
+| **Git**        | Required to clone the repository |
+| **Dependency** | `cryptography`                   |
 
-Install the single dependency:
+### 1 · Clone the repository
+
+Open a terminal and clone the repository:
+
+```bash
+git clone https://github.com/Soubhi-Marwane/fathom.git
+cd fathom
+```
+
+### 2 · Install the dependency
+
+Install `cryptography`:
 
 ```bash
 pip install cryptography
@@ -52,6 +67,18 @@ On Windows, if `python` is not on your `PATH`, use `py`:
 py -m pip install cryptography
 ```
 
+On Debian/Kali systems with `externally-managed-environment` (PEP 668), use a virtual environment (recommended) or install via `apt`:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install cryptography
+```
+
+```bash
+sudo apt update && sudo apt install -y python3-cryptography
+```
+
 ---
 
 ## ✦ Quick Start
@@ -61,7 +88,7 @@ py -m pip install cryptography
 The host listens on `0.0.0.0:<port>` and waits for one peer:
 
 ```bash
-python fathom.py host <port> <password>
+python fathom.py host <port> <password> [--pipe]
 ```
 
 ### 2 · Join a session
@@ -69,7 +96,7 @@ python fathom.py host <port> <password>
 The peer connects to the host's IP address or domain name:
 
 ```bash
-python fathom.py join <host_ip_or_domain> <port> <password>
+python fathom.py join <host_ip_or_domain> <port> <password> [--pipe]
 ```
 
 > **Note** — Replace `python` with `py` on Windows if needed.
@@ -81,16 +108,53 @@ python fathom.py join <host_ip_or_domain> <port> <password>
 Once connected:
 
 ```text
-[*] Ready. Type messages or use /send <path>, /recv, /quit.
+[*] Ready. Type messages or use /send <path>, /recv, /wipe, /quit.
 ```
 
-Type any message and press **Enter** to send it, or use one of the built-in commands:
+Type any message and press **Enter** to send it, respond `y` or `n` when a file/folder offer arrives, or use one of the built-in commands:
 
-| Command        | Description                                                                                            |
-| :------------- | :----------------------------------------------------------------------------------------------------- |
-| `/send <path>` | Encrypt and stream a file in `64 KiB` chunks with live percentage and throughput (`KiB/s` or `MiB/s`). |
-| `/recv`        | Display the `./received/` folder path, active transfer status, and files received during the session.  |
-| `/quit`        | Send an encrypted quit frame (`Q`), close the socket, and wipe key buffers.                            |
+| Command        | Description                                                                                                                                                                          |
+| :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/send <path>` | Offer a file or folder to the peer; once accepted (`y`), stream in `64 KiB` encrypted chunks (folders stream as `.tar.gz`) with live progress and `SHA-256` verification on receive. |
+| `/recv`        | Display the `./received/` folder path, any pending offer or active transfer, and files received during the session.                                                                  |
+| `/wipe`        | Immediately abort active transfers, delete `.part` files, best-effort zero key/salt buffers, close the socket, and exit the process.                                                 |
+| `/quit`        | Send an encrypted quit frame (`Q`), clean up partial files, zero key buffers, and close the session cleanly.                                                                         |
+
+### Sending Files & Folders (Accept / Reject Flow)
+
+1. The sender runs `/send ./report.pdf` or `/send ./project_dir`.
+2. Fathom sends an offer (`TAG_OFFER`) and waits for the peer's decision.
+3. The receiver sees a prompt on `stderr` and types `y` (or `yes`) to accept, or `n` (or `no`) to decline.
+4. If accepted, chunks stream in `64 KiB` frames (`TAG_FILE`) until `TAG_EOF`, then the receiver writes the final file in `./received/` (renaming to `_1`, `_2`, ... on collision) and prints its `SHA-256` hash. If declined or interrupted, no complete file is kept and `.part` files are removed.
+
+---
+
+## ✦ Stdin / Stdout Pipe Mode
+
+Use `--pipe` (or pipe non-TTY `stdin`) when you want to stream command output or archives straight through the encrypted TCP channel **without creating temporary files on disk**. Status messages, prompts, and transfer progress go to `stderr` so `stdout` stays clean for piped data.
+
+### When to use pipe mode
+
+- Streaming command output (`git diff`, logs, `tar -czf - ./folder`, or binary output) straight into another command (`grep`, `jq`, `tar -xzf -`) or a target file without staging temporary files on disk.
+- Keeping raw data streams separate from chat lines and status logs.
+
+### Examples
+
+**Stream a folder archive directly into `tar` on the receiving peer:**
+
+```bash
+# Receiver (writes raw TAG_PIPE payload to stdout)
+python fathom.py host 2007 sessionpass123 --pipe | tar -xzf -
+
+# Sender (streams .tar.gz chunks from stdin with zero temp files)
+tar -czf - ./my_folder | python fathom.py join <host_ip_or_domain> 2007 sessionpass123 --pipe
+```
+
+**Pipe text/diffs/logs into a session:**
+
+```bash
+git diff | python fathom.py join <host_ip_or_domain> 2007 sessionpass123 --pipe
+```
 
 ---
 
@@ -258,12 +322,13 @@ python fathom.py join YOUR_VPS_IP 2007 sessionpass123
 
 ## ✦ Troubleshooting
 
-| Symptom                                                              | Cause and fix                                                                                                                                                                               |
-| :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `[WinError 10049] The requested address is not valid in its context` | You tried to `join 0.0.0.0`. `0.0.0.0` is only valid for binding/listening; use `127.0.0.1` for the same PC, `192.168.x.x` on the same Wi-Fi, or a public/tunnel address over the internet. |
-| **`Connection refused`**                                             | Make sure the host started `fathom.py host <port> <password>` **before** the peer ran `join`, and verify both sides use the exact same port.                                                |
-| **`Connection timed out`**                                           | A firewall, router NAT, or CGNAT is blocking the port. Check Windows/OS firewall rules on the host or switch to **Tailscale** or **ngrok**.                                                 |
-| **`Authentication failed (wrong password)`**                         | Both peers must pass the exact same `<password>` string. Note that shells like bash/zsh may expand `$` characters unless wrapped in single quotes (`'marwane123$'`).                        |
+| Symptom                                                              | Cause and fix                                                                                                                                                                                 |
+| :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[WinError 10049] The requested address is not valid in its context` | You tried to `join 0.0.0.0`. `0.0.0.0` is only valid for binding/listening; use `127.0.0.1` for the same PC, `192.168.x.x` on the same Wi-Fi, or a public/tunnel address over the internet.   |
+| **`Connection refused`**                                             | Make sure the host started `fathom.py host <port> <password>` **before** the peer ran `join`, and verify both sides use the exact same port.                                                  |
+| **`Connection timed out`**                                           | A firewall, router NAT, or CGNAT is blocking the port. Check Windows/OS firewall rules on the host or switch to **Tailscale** or **ngrok**.                                                   |
+| **`Authentication failed (wrong password)`**                         | Both peers must pass the exact same `<password>` string. Note that shells like bash/zsh may expand `$` characters unless wrapped in single quotes (`'marwane123$'`).                          |
+| **`externally-managed-environment` on `pip3 install`**               | On Linux/Kali (PEP 668), create a virtual environment (`python3 -m venv .venv && source .venv/bin/activate`) and run `pip install cryptography`, or install `python3-cryptography` via `apt`. |
 
 ---
 
@@ -274,12 +339,12 @@ python fathom.py join YOUR_VPS_IP 2007 sessionpass123
 - **CLI password exposure** — Because `<password>` is passed as a positional CLI argument, it is visible in shell history (`~/.bash_history`, PowerShell `ConsoleHost_history.txt`) and process listings (`ps` / Task Manager). Always use a disposable, single-session password.
 - **No forward secrecy** — Session keys are derived from the shared password plus random exchanged salts rather than ephemeral Diffie-Hellman key exchange. If recorded ciphertext is saved and the password is later compromised, past traffic can be decrypted.
 - **Network metadata remains visible** — While message text, file contents, and filenames are encrypted inside AES-256-GCM frames, an observer on the network can still see source/destination IPs, ports, timing, and approximate frame sizes.
-- **Minimal disk footprint** — Chat messages and keys are never written to disk; only completed file transfers are saved in `./received/`.
+- **Minimal disk footprint & `/wipe`** — Chat messages are never written to disk; only accepted file/folder transfers are saved under `./received/` (unless `--pipe` streams to `stdout`), and `/wipe` cleans partial files, zeroes key/salt buffers, and exits immediately.
 
 ---
 
 <div align="center">
 
-**fathom** — two peers, one shared password, nothing left on disk.
+**Fathom** — two peers, one shared password, nothing left on disk.
 
 </div>
